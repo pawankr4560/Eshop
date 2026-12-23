@@ -1,0 +1,26 @@
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# .NET build output
+**/bin/
+**/obj/
+
+# Angular / Node.js
+node_modules/
+dist/
+.angular/
+coverage/
+
+# Logs
+*.log
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Local secrets
+**/appsettings.Development.json
