@@ -41,11 +41,9 @@ public class CorrelationIdMiddleware
         });
 
         // Add Correlation ID to all logs within this request
-        using (_logger.BeginScope(
-            new Dictionary<string, object>
-            {
-                ["CorrelationId"] = correlationId
-            }))
+       using (_logger.BeginScope(
+            "CorrelationId: {CorrelationId}",
+            correlationId))
         {
             await _next(context);
         }

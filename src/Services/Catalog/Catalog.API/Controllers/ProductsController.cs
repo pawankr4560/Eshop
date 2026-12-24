@@ -1,12 +1,14 @@
 
-using Catalog.API.DTOs;
-using Catalog.API.Services;
+using Asp.Versioning;
+using Catalog.Application.DTOs;
+using Catalog.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Catalog.API.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[ApiVersion("1.0")]
+[Route("api/v{version:apiVersion}/products")]
 public class ProductsController : ControllerBase
 {
     private readonly IProductService _service;
@@ -16,16 +18,15 @@ public class ProductsController : ControllerBase
         _service = service;
     }
 
-    // GET: api/products
+    // GET: api/v1/products
     [HttpGet]
     public async Task<IActionResult> GetProducts()
     {
         var products = await _service.GetAllAsync();
-
         return Ok(products);
     }
 
-    // GET: api/products/1
+    // GET: api/v1/products/1
     [HttpGet("{id}")]
     public async Task<IActionResult> GetProductById(int id)
     {
@@ -37,7 +38,7 @@ public class ProductsController : ControllerBase
         return Ok(product);
     }
 
-    // POST: api/products
+    // POST: api/v1/products
     [HttpPost]
     public async Task<IActionResult> AddProduct(CreateProductRequest request)
     {
@@ -45,12 +46,12 @@ public class ProductsController : ControllerBase
 
         return CreatedAtAction(
             nameof(GetProductById),
-            new { id = createdProduct.Id },
+            new { version = "1.0", id = createdProduct.Id },
             createdProduct
         );
     }
 
-    // PUT: api/products/1
+    // PUT: api/v1/products/1
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateProduct(
         int id,
@@ -64,7 +65,7 @@ public class ProductsController : ControllerBase
         return Ok(product);
     }
 
-    // DELETE: api/products/1
+    // DELETE: api/v1/products/1
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteProduct(int id)
     {

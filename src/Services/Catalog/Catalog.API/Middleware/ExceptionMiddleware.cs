@@ -1,5 +1,6 @@
 
 using System.Text.Json;
+using System.Diagnostics;
 
 namespace Catalog.API.Middleware;
 
@@ -24,11 +25,18 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
+            var activity = Activity.Current;
+            var traceId = activity?.TraceId.ToString();
+            var spanId = activity?.SpanId.ToString();
+
             // Log complete exception details
             _logger.LogError(
                 ex,
-                "An exception occurred while processing the request. Path: {RequestPath}",
-                context.Request.Path);
+                "An exception occurred while processing the request. Path: {RequestPath}. TraceId: {TraceId}. SpanId: {SpanId}. CorrelationId: {CorrelationId}",
+                context.Request.Path,
+                traceId,
+                spanId,
+                context.TraceIdentifier);
 
             context.Response.Clear();
 

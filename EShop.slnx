@@ -1,2 +1,28 @@
 <Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Services/" />
+  <Folder Name="/src/Services/Basket/">
+    <Project Path="src/Services/Basket/Basket.Application/Basket.Application.csproj" />
+    <Project Path="src/Services/Basket/Basket.Domain/Basket.Domain.csproj" />
+    <Project Path="src/Services/Basket/Basket.Infrastructure/Basket.Infrastructure.csproj" />
+    <Project Path="src/Services/Basket/Basket.API/Basket.API.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Catalog/">
+    <Project Path="src/Services/Catalog/Catalog.Application/Catalog.Application.csproj" />
+    <Project Path="src/Services/Catalog/Catalog.Domain/Catalog.Domain.csproj" />
+    <Project Path="src/Services/Catalog/Catalog.Infrastructure/Catalog.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Identity/">
+    <Project Path="src/Services/Identity/Identity.Application/Identity.Application.csproj" />
+    <Project Path="src/Services/Identity/Identity.Domain/Identity.Domain.csproj" />
+    <Project Path="src/Services/Identity/Identity.Infrastructure/Identity.Infrastructure.csproj" />
+    <Project Path="src/Services/Identity/Identity.API/Identity.API.csproj" />
+  </Folder>
+  <Project Path="src/Services/Catalog/Catalog.API/Catalog.API.csproj" />
+  <Project Path="tests/Catalog.UnitTests/Catalog.UnitTests.csproj" />
+  <Project Path="tests/Catalog.IntegrationTests/Catalog.IntegrationTests.csproj" />
+  <Project Path="tests/Identity.UnitTests/Identity.UnitTests.csproj" />
+  <Project Path="tests/Identity.IntegrationTests/Identity.IntegrationTests.csproj" />
+  <Project Path="tests/Basket.UnitTests/Basket.UnitTests.csproj" />
+  <Project Path="tests/Basket.IntegrationTests/Basket.IntegrationTests.csproj" />
 </Solution>
