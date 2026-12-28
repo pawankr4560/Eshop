@@ -24,3 +24,6 @@ coverage/
 
 # Local secrets
 **/appsettings.Development.json
+
+# Temporary build artifacts
+.artifacts/

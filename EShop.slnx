@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/ApiGateway/">
+    <Project Path="src/ApiGateway/ApiGateway.API/ApiGateway.API.csproj" />
+  </Folder>
   <Folder Name="/src/Services/" />
   <Folder Name="/src/Services/Basket/">
     <Project Path="src/Services/Basket/Basket.Application/Basket.Application.csproj" />
@@ -18,6 +21,24 @@
     <Project Path="src/Services/Identity/Identity.Infrastructure/Identity.Infrastructure.csproj" />
     <Project Path="src/Services/Identity/Identity.API/Identity.API.csproj" />
   </Folder>
+  <Folder Name="/src/Services/Ordering/">
+    <Project Path="src/Services/Ordering/Ordering.Application/Ordering.Application.csproj" />
+    <Project Path="src/Services/Ordering/Ordering.Domain/Ordering.Domain.csproj" />
+    <Project Path="src/Services/Ordering/Ordering.Infrastructure/Ordering.Infrastructure.csproj" />
+    <Project Path="src/Services/Ordering/Ordering.API/Ordering.API.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Locations/">
+    <Project Path="src/Services/Locations/Locations.Application/Locations.Application.csproj" />
+    <Project Path="src/Services/Locations/Locations.Domain/Locations.Domain.csproj" />
+    <Project Path="src/Services/Locations/Locations.Infrastructure/Locations.Infrastructure.csproj" />
+    <Project Path="src/Services/Locations/Locations.API/Locations.API.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/Marketing/">
+    <Project Path="src/Services/Marketing/Marketing.Application/Marketing.Application.csproj" />
+    <Project Path="src/Services/Marketing/Marketing.Domain/Marketing.Domain.csproj" />
+    <Project Path="src/Services/Marketing/Marketing.Infrastructure/Marketing.Infrastructure.csproj" />
+    <Project Path="src/Services/Marketing/Marketing.API/Marketing.API.csproj" />
+  </Folder>
   <Project Path="src/Services/Catalog/Catalog.API/Catalog.API.csproj" />
   <Project Path="tests/Catalog.UnitTests/Catalog.UnitTests.csproj" />
   <Project Path="tests/Catalog.IntegrationTests/Catalog.IntegrationTests.csproj" />
@@ -25,4 +46,11 @@
   <Project Path="tests/Identity.IntegrationTests/Identity.IntegrationTests.csproj" />
   <Project Path="tests/Basket.UnitTests/Basket.UnitTests.csproj" />
   <Project Path="tests/Basket.IntegrationTests/Basket.IntegrationTests.csproj" />
+  <Project Path="tests/Ordering.UnitTests/Ordering.UnitTests.csproj" />
+  <Project Path="tests/Ordering.IntegrationTests/Ordering.IntegrationTests.csproj" />
+  <Project Path="tests/Locations.UnitTests/Locations.UnitTests.csproj" />
+  <Project Path="tests/Locations.IntegrationTests/Locations.IntegrationTests.csproj" />
+  <Project Path="tests/Marketing.UnitTests/Marketing.UnitTests.csproj" />
+  <Project Path="tests/Marketing.IntegrationTests/Marketing.IntegrationTests.csproj" />
+  <Project Path="tests/ApiGateway.IntegrationTests/ApiGateway.IntegrationTests.csproj" />
 </Solution>
