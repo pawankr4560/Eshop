@@ -1,0 +1,3 @@
+# Notification idempotency and delivery boundary
+
+The current notification processor only logs a simulated confirmation, so its processing and the EventId receipt can complete in the NotificationDB transaction. A future email or SMS provider call cannot participate atomically in this SQL transaction: the provider may accept a notification while the database transaction later rolls back, or the database may commit while the process loses the provider response. Before adding real external delivery, introduce a Notification-owned transactional Outbox and deliver its records asynchronously with provider-specific idempotency where available.

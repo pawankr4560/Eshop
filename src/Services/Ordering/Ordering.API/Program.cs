@@ -9,12 +9,15 @@ using Ordering.Application.Interfaces;
 using Ordering.Application.Services;
 using Ordering.Infrastructure;
 using Ordering.Infrastructure.Data;
+using Ordering.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOrderingInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddHostedService<OutboxPublisherBackgroundService>();
+builder.Services.AddHostedService<InventoryReservationResultConsumer>();
 
 builder.Services.AddOptions<OrderingJwtOptions>()
     .Bind(builder.Configuration.GetSection(OrderingJwtOptions.SectionName))
