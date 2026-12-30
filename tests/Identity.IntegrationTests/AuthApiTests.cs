@@ -143,6 +143,33 @@ public sealed class AuthApiTests
     }
 
     [Fact]
+    public async Task Refresh_ReplacementTokenCanBeRotatedAgain()
+    {
+        using var factory = new IdentityApiFactory();
+        using var client = factory.CreateClient();
+        var original = await RegisterAsync(client, Email);
+        using var firstResponse = await client.PostAsJsonAsync(
+            "/api/auth/refresh",
+            new RefreshTokenRequest { RefreshToken = original.RefreshToken },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        var firstRotation = await firstResponse.Content.ReadFromJsonAsync<AuthResponse>(
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(firstRotation);
+
+        using var secondResponse = await client.PostAsJsonAsync(
+            "/api/auth/refresh",
+            new RefreshTokenRequest { RefreshToken = firstRotation.RefreshToken },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+        var secondRotation = await secondResponse.Content.ReadFromJsonAsync<AuthResponse>(
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(secondRotation);
+        Assert.NotEqual(firstRotation.RefreshToken, secondRotation.RefreshToken);
+    }
+
+    [Fact]
     public async Task Logout_RevokesRefreshToken()
     {
         using var factory = new IdentityApiFactory();
@@ -155,6 +182,42 @@ public sealed class AuthApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_ReusingRevokedTokenReturnsUnauthorized()
+    {
+        using var factory = new IdentityApiFactory();
+        using var client = factory.CreateClient();
+        var original = await RegisterAsync(client, Email);
+        using var firstLogout = await client.PostAsJsonAsync(
+            "/api/auth/logout",
+            new RefreshTokenRequest { RefreshToken = original.RefreshToken },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, firstLogout.StatusCode);
+
+        using var repeatedLogout = await client.PostAsJsonAsync(
+            "/api/auth/logout",
+            new RefreshTokenRequest { RefreshToken = original.RefreshToken },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, repeatedLogout.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("not-a-valid-refresh-token")]
+    [InlineData("unknown-refresh-token-value")]
+    public async Task Logout_WithInvalidOrUnknownTokenReturnsUnauthorized(string token)
+    {
+        using var factory = new IdentityApiFactory();
+        using var client = factory.CreateClient();
+
+        using var logout = await client.PostAsJsonAsync(
+            "/api/auth/logout",
+            new RefreshTokenRequest { RefreshToken = token },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, logout.StatusCode);
     }
 
     [Fact]

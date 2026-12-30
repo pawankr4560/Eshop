@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -25,7 +24,7 @@ public sealed class IdentityApiFactory : WebApplicationFactory<AuthController>
         var options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseSqlite(_connection)
             .Options;
-        using var context = new SqliteIdentityDbContext(options);
+        using var context = new IdentityDbContext(options);
         context.Database.EnsureCreated();
     }
 
@@ -50,10 +49,6 @@ public sealed class IdentityApiFactory : WebApplicationFactory<AuthController>
             services.RemoveAll<DbContextOptions<IdentityDbContext>>();
             services.RemoveAll<IdentityDbContext>();
             services.AddDbContext<IdentityDbContext>(options => options.UseSqlite(_connection));
-            services.RemoveAll<IdentityDbContext>();
-            services.AddScoped<IdentityDbContext>(serviceProvider =>
-                new SqliteIdentityDbContext(
-                    serviceProvider.GetRequiredService<DbContextOptions<IdentityDbContext>>()));
         });
     }
 
@@ -66,33 +61,4 @@ public sealed class IdentityApiFactory : WebApplicationFactory<AuthController>
         }
     }
 
-    private sealed class SqliteIdentityDbContext : IdentityDbContext
-    {
-        public SqliteIdentityDbContext(DbContextOptions<IdentityDbContext> options)
-            : base(options)
-        {
-        }
-
-        protected override void OnModelCreating(ModelBuilder builder)
-        {
-            base.OnModelCreating(builder);
-
-            var utcConverter = new ValueConverter<DateTime, long>(
-                value => value.Ticks,
-                ticks => new DateTime(ticks, DateTimeKind.Utc));
-            var nullableUtcConverter = new ValueConverter<DateTime?, long?>(
-                value => value.HasValue ? value.Value.Ticks : null,
-                ticks => ticks.HasValue ? new DateTime(ticks.Value, DateTimeKind.Utc) : null);
-
-            builder.Entity<Identity.Domain.Entities.RefreshToken>()
-                .Property(token => token.CreatedAtUtc)
-                .HasConversion(utcConverter);
-            builder.Entity<Identity.Domain.Entities.RefreshToken>()
-                .Property(token => token.ExpiresAtUtc)
-                .HasConversion(utcConverter);
-            builder.Entity<Identity.Domain.Entities.RefreshToken>()
-                .Property(token => token.RevokedAtUtc)
-                .HasConversion(nullableUtcConverter);
-        }
-    }
 }
