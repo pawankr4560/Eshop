@@ -4,7 +4,6 @@ using Identity.Infrastructure.Identity;
 using Identity.Infrastructure.Persistence.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Xunit;
 
 namespace Identity.IntegrationTests;
@@ -30,6 +29,8 @@ public sealed class RefreshTokenRepositoryTests
         Assert.Equal(refreshToken.TokenHash, found.TokenHash);
         Assert.Equal(refreshToken.ExpiresAtUtc, found.ExpiresAtUtc);
         Assert.Equal(refreshToken.CreatedAtUtc, found.CreatedAtUtc);
+        Assert.Equal(DateTimeKind.Utc, found.ExpiresAtUtc.Kind);
+        Assert.Equal(DateTimeKind.Utc, found.CreatedAtUtc.Kind);
     }
 
     [Fact]
@@ -63,6 +64,7 @@ public sealed class RefreshTokenRepositoryTests
         var persisted = await verificationContext.RefreshTokens
             .SingleAsync(token => token.TokenHash == refreshToken.TokenHash, CancellationTokenForTest);
         Assert.Equal(revokedAtUtc, persisted.RevokedAtUtc);
+        Assert.Equal(DateTimeKind.Utc, persisted.RevokedAtUtc?.Kind);
         Assert.Equal("hash-replacement-1", persisted.ReplacedByTokenHash);
     }
 
@@ -197,7 +199,7 @@ public sealed class RefreshTokenRepositoryTests
             var options = new DbContextOptionsBuilder<IdentityDbContext>()
                 .UseSqlite(connection)
                 .Options;
-            var context = new SqliteIdentityDbContext(options);
+            var context = new IdentityDbContext(options);
             await context.Database.EnsureCreatedAsync(CancellationTokenForTest);
             return new TestDatabase(connection, context);
         }
@@ -207,7 +209,7 @@ public sealed class RefreshTokenRepositoryTests
             var options = new DbContextOptionsBuilder<IdentityDbContext>()
                 .UseSqlite(Connection)
                 .Options;
-            return new SqliteIdentityDbContext(options);
+            return new IdentityDbContext(options);
         }
 
         public async ValueTask DisposeAsync()
@@ -217,33 +219,4 @@ public sealed class RefreshTokenRepositoryTests
         }
     }
 
-    private sealed class SqliteIdentityDbContext : IdentityDbContext
-    {
-        public SqliteIdentityDbContext(DbContextOptions<IdentityDbContext> options)
-            : base(options)
-        {
-        }
-
-        protected override void OnModelCreating(ModelBuilder builder)
-        {
-            base.OnModelCreating(builder);
-
-            var utcConverter = new ValueConverter<DateTime, long>(
-                value => value.Ticks,
-                ticks => new DateTime(ticks, DateTimeKind.Utc));
-            var nullableUtcConverter = new ValueConverter<DateTime?, long?>(
-                value => value.HasValue ? value.Value.Ticks : null,
-                ticks => ticks.HasValue ? new DateTime(ticks.Value, DateTimeKind.Utc) : null);
-
-            builder.Entity<RefreshToken>()
-                .Property(token => token.CreatedAtUtc)
-                .HasConversion(utcConverter);
-            builder.Entity<RefreshToken>()
-                .Property(token => token.ExpiresAtUtc)
-                .HasConversion(utcConverter);
-            builder.Entity<RefreshToken>()
-                .Property(token => token.RevokedAtUtc)
-                .HasConversion(nullableUtcConverter);
-        }
-    }
 }
