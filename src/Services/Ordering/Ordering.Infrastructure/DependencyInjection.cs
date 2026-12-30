@@ -63,6 +63,7 @@ public static class DependencyInjection
         services.AddSingleton<IIntegrationEventPublisher, RabbitMqIntegrationEventPublisher>();
         services.AddSingleton<OutboxMessageProcessor>();
         services.AddSingleton<IInventoryReservationResultProcessor, InventoryReservationResultProcessor>();
+        services.AddSingleton<IPaymentAuthorizationResultProcessor, PaymentAuthorizationResultProcessor>();
         services.AddHttpClient<IProductService, CatalogProductService>((serviceProvider, httpClient) =>
         {
             var catalogOptions = serviceProvider.GetRequiredService<IOptions<CatalogApiOptions>>().Value;

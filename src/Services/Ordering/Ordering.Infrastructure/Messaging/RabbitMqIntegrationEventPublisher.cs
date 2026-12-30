@@ -34,6 +34,13 @@ public sealed class RabbitMqIntegrationEventPublisher(
             _options.PaymentAuthorizationRequestedRoutingKey, cancellationToken);
     }
 
+    public Task PublishAsync(InventoryReleaseRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        return PublishAsync(integrationEvent, integrationEvent.EventId, nameof(InventoryReleaseRequestedIntegrationEvent),
+            _options.InventoryReleaseRequestedRoutingKey, cancellationToken);
+    }
+
     private Task PublishAsync<TEvent>(TEvent integrationEvent, Guid eventId, string eventType, string routingKey,
         CancellationToken cancellationToken)
     {

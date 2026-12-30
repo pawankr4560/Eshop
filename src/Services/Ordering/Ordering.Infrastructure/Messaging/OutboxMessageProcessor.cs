@@ -151,6 +151,13 @@ public sealed class OutboxMessageProcessor(
             eventId = integrationEvent.EventId;
             publish = token => eventPublisher.PublishAsync(integrationEvent, token);
         }
+        else if (string.Equals(outboxMessage.EventType, typeof(InventoryReleaseRequestedIntegrationEvent).FullName, StringComparison.Ordinal))
+        {
+            var integrationEvent = JsonSerializer.Deserialize<InventoryReleaseRequestedIntegrationEvent>(outboxMessage.Payload, SerializerOptions)
+                ?? throw new JsonException("The inventory-release outbox payload was empty.");
+            eventId = integrationEvent.EventId;
+            publish = token => eventPublisher.PublishAsync(integrationEvent, token);
+        }
         else
         {
             throw new InvalidOperationException($"Unsupported outbox event type '{outboxMessage.EventType}'.");

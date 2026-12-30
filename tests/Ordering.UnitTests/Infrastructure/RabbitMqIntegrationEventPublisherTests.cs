@@ -19,6 +19,7 @@ public sealed class RabbitMqIntegrationEventPublisherTests
             ExchangeName = "test.order.events",
             OrderCreatedRoutingKey = "test.order.created",
             InventoryReservationRequestedRoutingKey = "test.inventory.reserve",
+            InventoryReleaseRequestedRoutingKey = "test.inventory.release",
             PaymentAuthorizationRequestedRoutingKey = "test.payment.authorize"
         };
         var publisher = new RabbitMqIntegrationEventPublisher(transport, Options.Create(options));
@@ -28,15 +29,19 @@ public sealed class RabbitMqIntegrationEventPublisherTests
             [new InventoryReservationItem(2, 3)], DateTimeOffset.UtcNow);
         var payment = new PaymentAuthorizationRequestedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             10m, "INR", DateTimeOffset.UtcNow);
+        var release = new InventoryReleaseRequestedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "payment authorization failed", DateTimeOffset.UtcNow);
 
         await publisher.PublishAsync(orderCreated, TestContext.Current.CancellationToken);
         await publisher.PublishAsync(reservation, TestContext.Current.CancellationToken);
         await publisher.PublishAsync(payment, TestContext.Current.CancellationToken);
+        await publisher.PublishAsync(release, TestContext.Current.CancellationToken);
 
         Assert.Collection(transport.Messages,
             message => AssertMessage(message, "test.order.created", orderCreated.EventId, nameof(OrderCreatedIntegrationEvent), "orderId", orderCreated.OrderId),
             message => AssertMessage(message, "test.inventory.reserve", reservation.EventId, nameof(InventoryReservationRequestedIntegrationEvent), "reservationId", reservation.ReservationId),
-            message => AssertMessage(message, "test.payment.authorize", payment.EventId, nameof(PaymentAuthorizationRequestedIntegrationEvent), "paymentAttemptId", payment.PaymentAttemptId));
+            message => AssertMessage(message, "test.payment.authorize", payment.EventId, nameof(PaymentAuthorizationRequestedIntegrationEvent), "paymentAttemptId", payment.PaymentAttemptId),
+            message => AssertMessage(message, "test.inventory.release", release.EventId, nameof(InventoryReleaseRequestedIntegrationEvent), "reservationId", release.ReservationId));
         Assert.All(transport.Messages, message => Assert.Equal("test.order.events", message.Exchange));
         Assert.All(transport.Messages, message => Assert.True(message.Mandatory));
     }

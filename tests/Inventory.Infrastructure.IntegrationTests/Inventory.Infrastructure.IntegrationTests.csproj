@@ -20,6 +20,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/Services/Inventory/Inventory.Infrastructure/Inventory.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Services/Inventory/Inventory.StockProvisioning/Inventory.StockProvisioning.csproj" />
     <ProjectReference Include="../../src/BuildingBlocks/EShop.Contracts/EShop.Contracts.csproj" />
   </ItemGroup>
 

@@ -18,6 +18,7 @@ builder.Services.AddOptions<InventoryOptions>()
 builder.Services.AddSingleton<IOrderCreatedEventProcessor, LoggingOrderCreatedEventProcessor>();
 builder.Services.AddSingleton<IInventorySagaCommandProcessor, InventorySagaCommandProcessor>();
 builder.Services.AddSingleton<OrderCreatedMessageHandler>();
+builder.Services.AddSingleton<InventorySagaCommandMessageHandler>();
 builder.Services.AddHostedService<OrderCreatedEventConsumer>();
 builder.Services.AddHostedService<InventorySagaCommandEventConsumer>();
 

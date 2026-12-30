@@ -8,7 +8,6 @@ namespace Inventory.Worker.Messaging;
 
 public sealed class InventorySagaCommandMessageHandler(
     IInventorySagaCommandProcessor processor,
-    IInventorySagaResultPublisher resultPublisher,
     IOptions<RabbitMqOptions> options,
     ILogger<InventorySagaCommandMessageHandler> logger)
 {
@@ -24,8 +23,12 @@ public sealed class InventorySagaCommandMessageHandler(
         ulong deliveryTag,
         IMessageAcknowledger acknowledger,
         IInventorySagaRetryPublisher retryPublisher,
+        IInventorySagaResultPublisher resultPublisher,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(acknowledger);
+        ArgumentNullException.ThrowIfNull(retryPublisher);
+        ArgumentNullException.ThrowIfNull(resultPublisher);
         var retryCountValid = OrderCreatedMessageHandler.TryReadRetryCountForSaga(originalProperties.Headers, out var retryCount);
         if (routingKey == _options.SagaRetryReturnRoutingKey &&
             originalProperties.Headers.TryGetValue(OriginalRoutingKeyHeaderName, out var originalRoute) &&

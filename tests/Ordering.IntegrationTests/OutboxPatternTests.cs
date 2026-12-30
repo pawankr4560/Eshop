@@ -110,6 +110,28 @@ public sealed class OutboxPatternTests
     }
 
     [Fact]
+    public async Task ProcessPendingBatchAsync_DispatchesInventoryReleaseRequestedEvent()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var release = new InventoryReleaseRequestedIntegrationEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "payment authorization failed", DateTimeOffset.UtcNow);
+        await fixture.AddOutboxMessageAsync(new OutboxMessage(
+            release.EventId,
+            typeof(InventoryReleaseRequestedIntegrationEvent).FullName!,
+            JsonSerializer.Serialize(release, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            release.OccurredAtUtc.UtcDateTime));
+        var publisher = new RecordingPublisher();
+
+        Assert.Equal(1, await fixture.CreateProcessor(publisher).ProcessPendingBatchAsync(TestContext.Current.CancellationToken));
+
+        var published = Assert.IsType<InventoryReleaseRequestedIntegrationEvent>(Assert.Single(publisher.PublishedEvents));
+        Assert.Equal(release.EventId, published.EventId);
+        Assert.Equal(release.OrderId, published.OrderId);
+        Assert.Equal(release.ReservationId, published.ReservationId);
+        Assert.Equal(release.Reason, published.Reason);
+    }
+
+    [Fact]
     public async Task ProcessPendingBatchAsync_UnsupportedTypeAndInvalidPayloadRemainUnprocessedAndRetryable()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -371,6 +393,11 @@ public sealed class OutboxPatternTests
         }
 
         public Task PublishAsync(PaymentAuthorizationRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            return RecordAsync(integrationEvent, integrationEvent.EventId, cancellationToken);
+        }
+
+        public Task PublishAsync(InventoryReleaseRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
         {
             return RecordAsync(integrationEvent, integrationEvent.EventId, cancellationToken);
         }

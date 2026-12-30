@@ -64,6 +64,7 @@ public sealed class InventorySagaCommandEventConsumer(
                         args.DeliveryTag,
                         acknowledger,
                         retryPublisher,
+                        resultPublisher,
                         stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

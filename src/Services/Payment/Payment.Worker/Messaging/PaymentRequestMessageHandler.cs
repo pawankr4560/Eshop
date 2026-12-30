@@ -9,7 +9,6 @@ namespace Payment.Worker.Messaging;
 
 public sealed class PaymentRequestMessageHandler(
     IPaymentAuthorizationProcessor processor,
-    IPaymentAuthorizationResultPublisher resultPublisher,
     IOptions<RabbitMqOptions> options,
     ILogger<PaymentRequestMessageHandler> logger)
 {
@@ -25,8 +24,14 @@ public sealed class PaymentRequestMessageHandler(
         ulong deliveryTag,
         IPaymentMessageAcknowledger acknowledger,
         IPaymentRetryMessagePublisher retryPublisher,
+        IPaymentAuthorizationResultPublisher resultPublisher,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(originalProperties);
+        ArgumentNullException.ThrowIfNull(acknowledger);
+        ArgumentNullException.ThrowIfNull(retryPublisher);
+        ArgumentNullException.ThrowIfNull(resultPublisher);
+
         var retryCountValid = TryReadRetryCount(originalProperties.Headers, out var retryCount);
         if (routingKey == _options.RetryReturnRoutingKey &&
             originalProperties.Headers.TryGetValue(OriginalRoutingKeyHeaderName, out var originalRoute) &&

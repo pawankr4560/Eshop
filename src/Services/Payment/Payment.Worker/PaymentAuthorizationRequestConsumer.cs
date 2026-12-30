@@ -74,6 +74,7 @@ public sealed class PaymentAuthorizationRequestConsumer(
                         delivery.DeliveryTag,
                         acknowledger,
                         retryPublisher,
+                        resultPublisher,
                         stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

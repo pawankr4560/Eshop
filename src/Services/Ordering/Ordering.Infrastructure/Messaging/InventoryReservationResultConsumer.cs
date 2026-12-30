@@ -12,6 +12,7 @@ namespace Ordering.Infrastructure.Messaging;
 public sealed class InventoryReservationResultConsumer(
     IOptions<RabbitMqOptions> options,
     IInventoryReservationResultProcessor resultProcessor,
+    IPaymentAuthorizationResultProcessor paymentResultProcessor,
     ILogger<InventoryReservationResultConsumer> logger) : BackgroundService
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -100,6 +101,18 @@ public sealed class InventoryReservationResultConsumer(
                     ?? throw new JsonException("Inventory reservation failure payload was empty.");
                 outcome = await resultProcessor.ProcessAsync(result, cancellationToken);
             }
+            else if (string.Equals(delivery.RoutingKey, _options.PaymentAuthorizationSucceededRoutingKey, StringComparison.Ordinal))
+            {
+                var result = JsonSerializer.Deserialize<PaymentAuthorizationSucceededIntegrationEvent>(delivery.Body.Span, SerializerOptions)
+                    ?? throw new JsonException("Payment authorization success payload was empty.");
+                outcome = await paymentResultProcessor.ProcessAsync(result, cancellationToken);
+            }
+            else if (string.Equals(delivery.RoutingKey, _options.PaymentAuthorizationFailedRoutingKey, StringComparison.Ordinal))
+            {
+                var result = JsonSerializer.Deserialize<PaymentAuthorizationFailedIntegrationEvent>(delivery.Body.Span, SerializerOptions)
+                    ?? throw new JsonException("Payment authorization failure payload was empty.");
+                outcome = await paymentResultProcessor.ProcessAsync(result, cancellationToken);
+            }
             else
             {
                 throw new JsonException("Inventory reservation result routing key is unsupported.");
@@ -161,6 +174,10 @@ public sealed class InventoryReservationResultConsumer(
             _options.InventoryReservationSucceededRoutingKey, cancellationToken: cancellationToken);
         await channel.QueueBindAsync(_options.SagaResultQueueName, _options.ExchangeName,
             _options.InventoryReservationFailedRoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(_options.SagaResultQueueName, _options.ExchangeName,
+            _options.PaymentAuthorizationSucceededRoutingKey, cancellationToken: cancellationToken);
+        await channel.QueueBindAsync(_options.SagaResultQueueName, _options.ExchangeName,
+            _options.PaymentAuthorizationFailedRoutingKey, cancellationToken: cancellationToken);
         await channel.QueueBindAsync(_options.SagaResultDeadLetterQueueName, _options.SagaResultDeadLetterExchangeName,
             _options.SagaResultDeadLetterRoutingKey, cancellationToken: cancellationToken);
     }

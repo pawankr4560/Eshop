@@ -19,9 +19,9 @@ public sealed class PaymentRequestMessageHandlerTests
         var publisher = new RecordingResultPublisher { WaitForConfirmation = true };
         var acknowledger = new RecordingAcknowledger();
 
-        var handling = CreateHandler(processor, publisher).HandleAsync(
+        var handling = CreateHandler(processor).HandleAsync(
             "payment.authorization.requested", Serialize(request), Properties(), 17,
-            acknowledger, new RecordingRetryPublisher(), CancellationToken.None);
+            acknowledger, new RecordingRetryPublisher(), publisher, CancellationToken.None);
         await publisher.PublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Null(acknowledger.AckTag);
@@ -42,9 +42,9 @@ public sealed class PaymentRequestMessageHandlerTests
         var publisher = new RecordingResultPublisher();
         var acknowledger = new RecordingAcknowledger();
 
-        await CreateHandler(new RecordingProcessor(failure), publisher).HandleAsync(
+        await CreateHandler(new RecordingProcessor(failure)).HandleAsync(
             "payment.authorization.requested", Serialize(request), Properties(), 18,
-            acknowledger, new RecordingRetryPublisher(), CancellationToken.None);
+            acknowledger, new RecordingRetryPublisher(), publisher, CancellationToken.None);
 
         Assert.Equal(failure, publisher.LastResult);
         Assert.Equal((ulong)18, acknowledger.AckTag);
@@ -58,12 +58,12 @@ public sealed class PaymentRequestMessageHandlerTests
         var storedResult = SuccessResult(request);
         var processor = new RecordingProcessor(storedResult);
         var publisher = new RecordingResultPublisher();
-        var handler = CreateHandler(processor, publisher);
+        var handler = CreateHandler(processor);
 
         await handler.HandleAsync("payment.authorization.requested", Serialize(request), Properties(), 19,
-            new RecordingAcknowledger(), new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingAcknowledger(), new RecordingRetryPublisher(), publisher, CancellationToken.None);
         await handler.HandleAsync("payment.authorization.requested", Serialize(request), Properties(), 20,
-            new RecordingAcknowledger(), new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingAcknowledger(), new RecordingRetryPublisher(), publisher, CancellationToken.None);
 
         Assert.Equal(2, processor.CallCount);
         Assert.Equal(storedResult, publisher.LastResult);
@@ -84,9 +84,9 @@ public sealed class PaymentRequestMessageHandlerTests
         var retryPublisher = new RecordingRetryPublisher { WaitForConfirmation = true };
         var acknowledger = new RecordingAcknowledger();
 
-        var handling = CreateHandler(new RecordingProcessor(SuccessResult(request)), publisher).HandleAsync(
+        var handling = CreateHandler(new RecordingProcessor(SuccessResult(request))).HandleAsync(
             "payment.authorization.requested", Serialize(request), Properties(), 21,
-            acknowledger, retryPublisher, CancellationToken.None);
+            acknowledger, retryPublisher, publisher, CancellationToken.None);
         await retryPublisher.PublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Null(acknowledger.AckTag);
@@ -107,10 +107,10 @@ public sealed class PaymentRequestMessageHandlerTests
         var retryPublisher = new RecordingRetryPublisher { WaitForConfirmation = true };
         var acknowledger = new RecordingAcknowledger();
 
-        var handling = CreateHandler(new RecordingProcessor(new IOException("PaymentDB unavailable")),
-            new RecordingResultPublisher()).HandleAsync(
+        var resultPublisher = new RecordingResultPublisher();
+        var handling = CreateHandler(new RecordingProcessor(new IOException("PaymentDB unavailable"))).HandleAsync(
             "payment.authorization.requested", Serialize(request), Properties(), 22,
-            acknowledger, retryPublisher, CancellationToken.None);
+            acknowledger, retryPublisher, resultPublisher, CancellationToken.None);
         await retryPublisher.PublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Null(acknowledger.AckTag);
@@ -130,10 +130,9 @@ public sealed class PaymentRequestMessageHandlerTests
         var acknowledger = new RecordingAcknowledger();
         var retryPublisher = new RecordingRetryPublisher();
 
-        await CreateHandler(new RecordingProcessor(new IOException("Permanent failure")),
-            new RecordingResultPublisher(), options).HandleAsync(
+        await CreateHandler(new RecordingProcessor(new IOException("Permanent failure")), options).HandleAsync(
             "payment.authorization.requested", Serialize(CreateRequest()), Properties(headers), 23,
-            acknowledger, retryPublisher, CancellationToken.None);
+            acknowledger, retryPublisher, new RecordingResultPublisher(), CancellationToken.None);
 
         Assert.Equal((ulong)23, acknowledger.RejectTag);
         Assert.False(acknowledger.Requeue);
@@ -159,10 +158,8 @@ public sealed class PaymentRequestMessageHandlerTests
 
     private static PaymentRequestMessageHandler CreateHandler(
         RecordingProcessor processor,
-        RecordingResultPublisher publisher,
         RabbitMqOptions? options = null) => new(
         processor,
-        publisher,
         Options.Create(options ?? new RabbitMqOptions()),
         NullLogger<PaymentRequestMessageHandler>.Instance);
 

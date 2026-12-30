@@ -18,11 +18,11 @@ public sealed class InventorySagaCommandMessageHandlerTests
         var processor = new RecordingProcessor();
         var resultPublisher = new RecordingResultPublisher { WaitForConfirmation = true };
         var acknowledger = new RecordingAcknowledger();
-        var handler = CreateHandler(processor, resultPublisher);
+        var handler = CreateHandler(processor);
 
         var handling = handler.HandleAsync(
             "inventory.release.requested", Serialize(command), Properties(), 17, acknowledger,
-            new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingRetryPublisher(), resultPublisher, CancellationToken.None);
         await resultPublisher.PublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Null(acknowledger.AckTag);
@@ -41,14 +41,14 @@ public sealed class InventorySagaCommandMessageHandlerTests
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), [new InventoryReservationItem(1, 2)], DateTimeOffset.UtcNow);
         var processor = new RecordingProcessor();
         var resultPublisher = new RecordingResultPublisher();
-        var handler = CreateHandler(processor, resultPublisher);
+        var handler = CreateHandler(processor);
         var headers = new Dictionary<string, object?>
         {
             [InventorySagaCommandMessageHandler.OriginalRoutingKeyHeaderName] = "inventory.reservation.requested"
         };
 
         await handler.HandleAsync("inventory.saga-commands.retry-return", Serialize(command), Properties(headers), 18,
-            new RecordingAcknowledger(), new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingAcknowledger(), new RecordingRetryPublisher(), resultPublisher, CancellationToken.None);
 
         Assert.Equal(command.EventId, processor.LastEventId);
         Assert.Equal("inventory.reservation.succeeded", resultPublisher.LastResult?.RoutingKey);
@@ -62,8 +62,8 @@ public sealed class InventorySagaCommandMessageHandlerTests
         var retryPublisher = new RecordingRetryPublisher { WaitForConfirmation = true };
         var acknowledger = new RecordingAcknowledger();
 
-        var handling = CreateHandler(new RecordingProcessor(), resultPublisher).HandleAsync(
-            "inventory.release.requested", Serialize(command), Properties(), 19, acknowledger, retryPublisher, CancellationToken.None);
+        var handling = CreateHandler(new RecordingProcessor()).HandleAsync(
+            "inventory.release.requested", Serialize(command), Properties(), 19, acknowledger, retryPublisher, resultPublisher, CancellationToken.None);
         await retryPublisher.PublishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal(1, retryPublisher.PublishCount);
@@ -83,22 +83,22 @@ public sealed class InventorySagaCommandMessageHandlerTests
         var processor = new RecordingProcessor { Result = stableResult };
         var firstPublisher = new RecordingResultPublisher { Failure = new IOException("mandatory return") };
         var firstAcknowledger = new RecordingAcknowledger();
-        await CreateHandler(processor, firstPublisher).HandleAsync(
+        await CreateHandler(processor).HandleAsync(
             "inventory.release.requested", Serialize(command), Properties(), 20, firstAcknowledger,
-            new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingRetryPublisher(), firstPublisher, CancellationToken.None);
 
         var retryPublisher = new RecordingResultPublisher();
         var retryAcknowledger = new RecordingAcknowledger();
-        await CreateHandler(processor, retryPublisher).HandleAsync(
+        await CreateHandler(processor).HandleAsync(
             "inventory.release.requested", Serialize(command), Properties(), 21, retryAcknowledger,
-            new RecordingRetryPublisher(), CancellationToken.None);
+            new RecordingRetryPublisher(), retryPublisher, CancellationToken.None);
 
         Assert.Equal(stableResult, retryPublisher.LastResult);
         Assert.Equal((ulong)21, retryAcknowledger.AckTag);
     }
 
-    private static InventorySagaCommandMessageHandler CreateHandler(RecordingProcessor processor, RecordingResultPublisher publisher) => new(
-        processor, publisher, Options.Create(new RabbitMqOptions()), NullLogger<InventorySagaCommandMessageHandler>.Instance);
+    private static InventorySagaCommandMessageHandler CreateHandler(RecordingProcessor processor) => new(
+        processor, Options.Create(new RabbitMqOptions()), NullLogger<InventorySagaCommandMessageHandler>.Instance);
 
     private static byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
