@@ -3,6 +3,7 @@ using Ordering.Application.Exceptions;
 using Ordering.Application.Interfaces;
 using Ordering.Domain.Entities;
 using Ordering.Domain.ValueObjects;
+using EShop.Contracts.Events;
 
 namespace Ordering.Application.Services;
 
@@ -10,11 +11,16 @@ public sealed class OrderService : IOrderService
 {
     private readonly IOrderRepository _orderRepository;
     private readonly IProductService _productService;
+    private readonly IOrderCurrencyProvider _currencyProvider;
 
-    public OrderService(IOrderRepository orderRepository, IProductService productService)
+    public OrderService(
+        IOrderRepository orderRepository,
+        IProductService productService,
+        IOrderCurrencyProvider currencyProvider)
     {
         _orderRepository = orderRepository;
         _productService = productService;
+        _currencyProvider = currencyProvider;
     }
 
     public async Task<OrderResponse> CreateOrderAsync(
@@ -109,7 +115,7 @@ public sealed class OrderService : IOrderService
         Order order;
         try
         {
-            order = Order.Create(customerId, shippingAddress, orderItems);
+            order = Order.Create(customerId, shippingAddress, orderItems, _currencyProvider.Currency);
         }
         catch (ArgumentException)
         {
@@ -120,8 +126,30 @@ public sealed class OrderService : IOrderService
             throw new OrderValidationException("Order total is outside the supported range.");
         }
 
-        await _orderRepository.AddAsync(order, cancellationToken);
-        await _orderRepository.SaveChangesAsync(cancellationToken);
+        var nowUtc = DateTimeOffset.UtcNow;
+        var integrationEvent = new OrderCreatedIntegrationEvent(
+            eventId: Guid.NewGuid(),
+            orderId: order.OrderId,
+            customerId: order.CustomerId,
+            totalAmount: order.TotalAmount,
+            items: order.Items.Select(item => new OrderItemCreatedIntegrationEvent(item.ProductId, item.Quantity)),
+            occurredAtUtc: nowUtc);
+        var reservationId = Guid.NewGuid();
+        var paymentAttemptId = Guid.NewGuid();
+        var saga = OrderSaga.Start(order.OrderId, reservationId, paymentAttemptId, nowUtc);
+        var reservationRequestedEvent = new InventoryReservationRequestedIntegrationEvent(
+            eventId: Guid.NewGuid(),
+            orderId: order.OrderId,
+            reservationId: reservationId,
+            items: order.Items.Select(item => new InventoryReservationItem(item.ProductId, item.Quantity)).ToArray(),
+            occurredAtUtc: nowUtc);
+        await _orderRepository.AddOrderSagaWithOutboxAsync(
+            order,
+            saga,
+            integrationEvent,
+            reservationRequestedEvent,
+            cancellationToken);
+
         return MapOrder(order);
     }
 

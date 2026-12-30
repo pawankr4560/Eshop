@@ -1,5 +1,6 @@
 using Ordering.Domain.Enums;
 using Ordering.Domain.ValueObjects;
+using System.Globalization;
 
 namespace Ordering.Domain.Entities;
 
@@ -11,6 +12,8 @@ public sealed class Order
     public Guid OrderId { get; }
 
     public string CustomerId { get; }
+
+    public string Currency { get; private set; } = string.Empty;
 
     public DateTime OrderDate { get; }
 
@@ -50,11 +53,17 @@ public sealed class Order
         ShippingAddress = null!;
     }
 
-    private Order(string customerId, Address shippingAddress, IEnumerable<OrderItem> items)
+    private Order(string customerId, Address shippingAddress, IEnumerable<OrderItem> items, string currency)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(customerId);
         ArgumentNullException.ThrowIfNull(shippingAddress);
         ArgumentNullException.ThrowIfNull(items);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currency);
+        currency = currency.Trim().ToUpper(CultureInfo.InvariantCulture);
+        if (currency.Length != 3 || currency.Any(character => !char.IsAsciiLetter(character)))
+        {
+            throw new ArgumentException("Currency must be a three-letter ISO currency code.", nameof(currency));
+        }
 
         _items = items.ToList();
         if (_items.Count == 0)
@@ -68,6 +77,7 @@ public sealed class Order
         }
 
         CustomerId = customerId;
+        Currency = currency;
         ShippingAddress = shippingAddress;
         OrderId = Guid.NewGuid();
         OrderDate = DateTime.UtcNow;
@@ -78,8 +88,8 @@ public sealed class Order
         _ = TotalAmount;
     }
 
-    public static Order Create(string customerId, Address shippingAddress, IEnumerable<OrderItem> items) =>
-        new(customerId, shippingAddress, items);
+    public static Order Create(string customerId, Address shippingAddress, IEnumerable<OrderItem> items, string currency) =>
+        new(customerId, shippingAddress, items, currency);
 
     public void Confirm()
     {

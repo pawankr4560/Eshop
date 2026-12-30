@@ -12,6 +12,7 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasKey(order => order.OrderId);
         builder.Property(order => order.OrderId).ValueGeneratedNever();
         builder.Property(order => order.CustomerId).HasMaxLength(450).IsRequired();
+        builder.Property(order => order.Currency).HasMaxLength(3).IsRequired();
         builder.HasIndex(order => order.CustomerId);
         builder.Property(order => order.OrderDate).HasColumnType("datetime2").IsRequired();
         builder.Property(order => order.OrderStatus).HasConversion<string>().HasMaxLength(32).IsRequired();

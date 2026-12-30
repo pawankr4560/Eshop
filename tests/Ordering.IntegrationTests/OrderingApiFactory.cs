@@ -9,8 +9,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Ordering.Infrastructure.Data;
+using Ordering.Application.Interfaces;
+using EShop.Contracts.Events;
 
 namespace Ordering.IntegrationTests;
 
@@ -31,6 +34,11 @@ public sealed class OrderingApiFactory : WebApplicationFactory<Program>
             {
                 ["ConnectionStrings:OrderingConnection"] = "Data Source=ordering-tests;",
                 ["CatalogApi:BaseUrl"] = "https://catalog.test/",
+                ["RabbitMq:HostName"] = "localhost",
+                ["RabbitMq:Port"] = "5672",
+                ["RabbitMq:UserName"] = "test-user",
+                ["RabbitMq:Password"] = "test-password",
+                ["RabbitMq:ExchangeName"] = "order.events",
                 ["Jwt:Issuer"] = OrderingApiTestTokens.Issuer,
                 ["Jwt:Audience"] = OrderingApiTestTokens.Audience,
                 ["Jwt:SigningKey"] = OrderingApiTestTokens.SigningKey,
@@ -40,10 +48,15 @@ public sealed class OrderingApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<IIntegrationEventPublisher>();
+            services.AddSingleton<IIntegrationEventPublisher, TestIntegrationEventPublisher>();
+
             services.RemoveAll<IDbContextOptionsConfiguration<OrderingDbContext>>();
             services.RemoveAll<DbContextOptions<OrderingDbContext>>();
             services.RemoveAll<OrderingDbContext>();
-            services.AddDbContext<OrderingDbContext>(options => options.UseSqlite(_connection));
+            services.RemoveAll<IDbContextFactory<OrderingDbContext>>();
+            services.AddDbContextFactory<OrderingDbContext>(options => options.UseSqlite(_connection));
+            services.RemoveAll<IHostedService>();
 
             services.RemoveAll<IHttpClientFactory>();
             services.AddHttpClient<Ordering.Application.Interfaces.IProductService,
@@ -93,6 +106,33 @@ public sealed class OrderingApiFactory : WebApplicationFactory<Program>
         {
             Content = new StringContent(content, Encoding.UTF8, "application/json")
         };
+    }
+
+    private sealed class TestIntegrationEventPublisher : IIntegrationEventPublisher
+    {
+        public Task PublishAsync(OrderCreatedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
+        public Task PublishAsync(InventoryReservationRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
+        public Task PublishAsync(PaymentAuthorizationRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
+        public Task PublishAsync(InventoryReleaseRequestedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
     }
 }
 

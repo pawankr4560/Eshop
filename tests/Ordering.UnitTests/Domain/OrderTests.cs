@@ -14,6 +14,7 @@ public sealed class OrderTests
 
         Assert.NotEqual(Guid.Empty, order.OrderId);
         Assert.Equal("customer-1", order.CustomerId);
+        Assert.Equal("INR", order.Currency);
         Assert.Equal(DateTimeKind.Utc, order.OrderDate.Kind);
         Assert.Equal(OrderStatus.Pending, order.OrderStatus);
         Assert.Equal(PaymentStatus.Pending, order.PaymentStatus);
@@ -24,14 +25,31 @@ public sealed class OrderTests
     [Fact]
     public void Create_RejectsBlankCustomerId()
     {
-        Assert.Throws<ArgumentException>(() => Order.Create(" ", AddressValue(), [Item()]));
+        Assert.Throws<ArgumentException>(() => Order.Create(" ", AddressValue(), [Item()], "INR"));
     }
 
     [Fact]
     public void Create_RejectsNullAddressAndEmptyItems()
     {
-        Assert.Throws<ArgumentNullException>(() => Order.Create("customer-1", null!, [Item()]));
-        Assert.Throws<ArgumentException>(() => Order.Create("customer-1", AddressValue(), []));
+        Assert.Throws<ArgumentNullException>(() => Order.Create("customer-1", null!, [Item()], "INR"));
+        Assert.Throws<ArgumentException>(() => Order.Create("customer-1", AddressValue(), [], "INR"));
+    }
+
+    [Theory]
+    [InlineData("usd", "USD")]
+    [InlineData(" inr ", "INR")]
+    public void Create_NormalizesCurrency(string currency, string expected)
+    {
+        Assert.Equal(expected, Order.Create("customer-1", AddressValue(), [Item()], currency).Currency);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("IN")]
+    [InlineData("US1")]
+    public void Create_RejectsInvalidCurrency(string currency)
+    {
+        Assert.Throws<ArgumentException>(() => Order.Create("customer-1", AddressValue(), [Item()], currency));
     }
 
     [Theory]
@@ -65,7 +83,7 @@ public sealed class OrderTests
     public void TotalAmount_RejectsSumOverflow()
     {
         Assert.Throws<OverflowException>(() => Order.Create("customer-1", AddressValue(),
-            [new OrderItem(1, "First", decimal.MaxValue, 1), new OrderItem(2, "Second", 1m, 1)]));
+            [new OrderItem(1, "First", decimal.MaxValue, 1), new OrderItem(2, "Second", 1m, 1)], "INR"));
     }
 
     [Fact]
@@ -161,7 +179,7 @@ public sealed class OrderTests
     }
 
     private static Order CreateOrder() => Order.Create("customer-1", AddressValue(),
-        [Item(), new OrderItem(2, "Second", 10m, 2)]);
+        [Item(), new OrderItem(2, "Second", 10m, 2)], "INR");
 
     private static OrderItem Item() => new(1, "First", 5m, 3);
 

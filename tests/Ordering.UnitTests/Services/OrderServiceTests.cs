@@ -18,7 +18,10 @@ public sealed class OrderServiceTests
     private readonly Mock<IOrderRepository> _orderRepository = new();
     private readonly Mock<IProductService> _productService = new();
 
-    private OrderService CreateService() => new(_orderRepository.Object, _productService.Object);
+    private OrderService CreateService(string currency = "INR") => new(
+        _orderRepository.Object,
+        _productService.Object,
+        new FixedCurrencyProvider(currency));
 
     [Fact]
     public async Task CreateOrderAsync_UsesCatalogDetailsAndPersistsOrder()
@@ -26,18 +29,37 @@ public sealed class OrderServiceTests
         SetupProduct(7, "Coffee", 3.25m, 8);
         SetupProduct(9, "Tea", 5m, 2);
         Order? addedOrder = null;
+        EShop.Contracts.Events.OrderCreatedIntegrationEvent? addedEvent = null;
+        OrderSaga? addedSaga = null;
+        EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent? reservationEvent = null;
         _orderRepository
-            .Setup(repository => repository.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
-            .Callback<Order, CancellationToken>((order, _) => addedOrder = order)
-            .Returns(Task.CompletedTask);
-        _orderRepository
-            .Setup(repository => repository.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Setup(repository => repository.AddOrderSagaWithOutboxAsync(
+                It.IsAny<Order>(),
+                It.IsAny<OrderSaga>(),
+                It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(),
+                It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<Order, OrderSaga, EShop.Contracts.Events.OrderCreatedIntegrationEvent, EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent, CancellationToken>((order, saga, integrationEvent, reservationRequested, _) =>
+            {
+                addedOrder = order;
+                addedSaga = saga;
+                addedEvent = integrationEvent;
+                reservationEvent = reservationRequested;
+            })
             .Returns(Task.CompletedTask);
 
         var response = await CreateService().CreateOrderAsync(CustomerId, Request((7, 2), (9, 1)), Token);
 
         Assert.NotNull(addedOrder);
+        Assert.NotNull(addedSaga);
+        Assert.NotNull(reservationEvent);
+        Assert.Equal(addedOrder.OrderId, addedSaga.OrderId);
+        Assert.Equal(OrderSagaState.AwaitingInventoryReservation, addedSaga.State);
+        Assert.Equal(addedSaga.ReservationId, reservationEvent.ReservationId);
+        Assert.Equal(addedOrder.OrderId, reservationEvent.OrderId);
+        Assert.Equal(new[] { (7, 2), (9, 1) }, reservationEvent.Items.Select(item => (item.ProductId, item.Quantity)));
         Assert.Equal(CustomerId, addedOrder.CustomerId);
+        Assert.Equal("INR", addedOrder.Currency);
         Assert.Equal(11.5m, response.TotalAmount);
         var coffee = Assert.Single(response.Items, item => item.ProductId == 7);
         Assert.Equal("Coffee", coffee.ProductName);
@@ -46,8 +68,38 @@ public sealed class OrderServiceTests
         Assert.Equal(6.5m, coffee.LineTotal);
         Assert.Equal(OrderStatus.Pending, response.OrderStatus);
         Assert.Equal(PaymentStatus.Pending, response.PaymentStatus);
-        _orderRepository.Verify(repository => repository.AddAsync(addedOrder, Token), Times.Once);
-        _orderRepository.Verify(repository => repository.SaveChangesAsync(Token), Times.Once);
+        _orderRepository.Verify(repository => repository.AddOrderSagaWithOutboxAsync(
+            addedOrder,
+            addedSaga,
+            It.Is<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(integrationEvent =>
+                integrationEvent.EventId != Guid.Empty &&
+                integrationEvent.OrderId == addedOrder.OrderId &&
+                integrationEvent.CustomerId == CustomerId &&
+                integrationEvent.TotalAmount == 11.5m &&
+                integrationEvent.Items.Count == 2),
+            It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(),
+            Token), Times.Once);
+        Assert.NotNull(addedEvent);
+        Assert.Equal(addedOrder.OrderId, addedEvent.OrderId);
+    }
+
+    [Fact]
+    public async Task CreateOrderAsync_PersistsCurrencyFromConfiguredProvider()
+    {
+        SetupProduct(7, "Coffee", 3.25m, 8);
+        Order? created = null;
+        _orderRepository
+            .Setup(repository => repository.AddOrderSagaWithOutboxAsync(
+                It.IsAny<Order>(), It.IsAny<OrderSaga>(), It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(),
+                It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<Order, OrderSaga, EShop.Contracts.Events.OrderCreatedIntegrationEvent,
+                EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent, CancellationToken>(
+                (order, _, _, _, _) => created = order)
+            .Returns(Task.CompletedTask);
+
+        await CreateService("EUR").CreateOrderAsync(CustomerId, Request((7, 1)), Token);
+
+        Assert.Equal("EUR", created!.Currency);
     }
 
     [Fact]
@@ -80,7 +132,7 @@ public sealed class OrderServiceTests
         await Assert.ThrowsAsync<ProductNotFoundException>(() =>
             CreateService().CreateOrderAsync(CustomerId, Request((7, 1)), Token));
 
-        _orderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()), Times.Never);
+        _orderRepository.Verify(repository => repository.AddOrderSagaWithOutboxAsync(It.IsAny<Order>(), It.IsAny<OrderSaga>(), It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(), It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -91,7 +143,26 @@ public sealed class OrderServiceTests
         await Assert.ThrowsAsync<InsufficientStockException>(() =>
             CreateService().CreateOrderAsync(CustomerId, Request((7, 2)), Token));
 
-        _orderRepository.Verify(repository => repository.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()), Times.Never);
+        _orderRepository.Verify(repository => repository.AddOrderSagaWithOutboxAsync(It.IsAny<Order>(), It.IsAny<OrderSaga>(), It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(), It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateOrderAsync_PropagatesAtomicPersistenceFailure()
+    {
+        SetupProduct(7, "Coffee", 3.25m, 8);
+        _orderRepository
+            .Setup(repository => repository.AddOrderSagaWithOutboxAsync(
+                It.IsAny<Order>(), It.IsAny<OrderSaga>(), It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(),
+                It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(), Token))
+            .ThrowsAsync(new InvalidOperationException("Database unavailable."));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateService().CreateOrderAsync(CustomerId, Request((7, 1)), Token));
+
+        Assert.Equal("Database unavailable.", exception.Message);
+        _orderRepository.Verify(repository => repository.AddOrderSagaWithOutboxAsync(
+            It.IsAny<Order>(), It.IsAny<OrderSaga>(), It.IsAny<EShop.Contracts.Events.OrderCreatedIntegrationEvent>(),
+            It.IsAny<EShop.Contracts.Events.InventoryReservationRequestedIntegrationEvent>(), Token), Times.Once);
     }
 
     [Fact]
@@ -195,6 +266,11 @@ public sealed class OrderServiceTests
     private static Order CreateOrder(string customerId)
     {
         var address = new Address("Customer", "123 Main Street", "City", "State", "Country", "12345");
-        return Order.Create(customerId, address, [new OrderItem(7, "Coffee", 3.25m, 2)]);
+        return Order.Create(customerId, address, [new OrderItem(7, "Coffee", 3.25m, 2)], "INR");
+    }
+
+    private sealed class FixedCurrencyProvider(string currency) : IOrderCurrencyProvider
+    {
+        public string Currency => currency;
     }
 }

@@ -32,6 +32,7 @@ public sealed class OrderRepositoryTests
         Assert.NotNull(loaded);
         Assert.Equal(expected.OrderId, loaded.OrderId);
         Assert.Equal("customer-1", loaded.CustomerId);
+        Assert.Equal("INR", loaded.Currency);
         Assert.Equal(expected.ShippingAddress, loaded.ShippingAddress);
         Assert.Equal(OrderStatus.Pending, loaded.OrderStatus);
         Assert.Equal(PaymentStatus.Pending, loaded.PaymentStatus);
@@ -117,5 +118,5 @@ public sealed class OrderRepositoryTests
     private static Order CreateOrder(string customerId) => Order.Create(
         customerId,
         new Address("Customer", "123 Main Street", "City", "State", "Country", "12345"),
-        [new OrderItem(7, "Coffee", 3.25m, 2)]);
+        [new OrderItem(7, "Coffee", 3.25m, 2)], "INR");
 }
