@@ -3,6 +3,7 @@ using EShop.Contracts.Events;
 using Inventory.Infrastructure.Saga;
 using Inventory.Worker.Configuration;
 using Inventory.Worker.Messaging;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -97,8 +98,77 @@ public sealed class InventorySagaCommandMessageHandlerTests
         Assert.Equal((ulong)21, retryAcknowledger.AckTag);
     }
 
-    private static InventorySagaCommandMessageHandler CreateHandler(RecordingProcessor processor) => new(
-        processor, Options.Create(new RabbitMqOptions()), NullLogger<InventorySagaCommandMessageHandler>.Instance);
+    [Fact]
+    public async Task HandleAsync_MessagingTestReservationFailureForMatchingOrder_PublishesRetryWithoutCallingProcessor()
+    {
+        var command = new InventoryReservationRequestedIntegrationEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), [new InventoryReservationItem(1, 1)], DateTimeOffset.UtcNow);
+        var processor = new RecordingProcessor();
+        var retryPublisher = new RecordingRetryPublisher();
+        var acknowledger = new RecordingAcknowledger();
+        var handler = CreateHandler(processor, command.OrderId.ToString(), "MessagingTest");
+
+        await handler.HandleAsync("inventory.reservation.requested", Serialize(command), Properties(), 22,
+            acknowledger, retryPublisher, new RecordingResultPublisher(), CancellationToken.None);
+
+        Assert.Equal(0, processor.ReserveCallCount);
+        Assert.Equal(1, retryPublisher.PublishCount);
+        Assert.Equal("inventory.reservation.requested", retryPublisher.OriginalRoutingKey);
+        Assert.Equal((ulong)22, acknowledger.AckTag);
+        Assert.Null(acknowledger.RejectTag);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ReservationFailureHookAtFinalAttempt_RejectsToDeadLetterRouting()
+    {
+        var command = new InventoryReservationRequestedIntegrationEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), [new InventoryReservationItem(1, 1)], DateTimeOffset.UtcNow);
+        var processor = new RecordingProcessor();
+        var retryPublisher = new RecordingRetryPublisher();
+        var acknowledger = new RecordingAcknowledger();
+        var handler = CreateHandler(processor, command.OrderId.ToString(), "MessagingTest");
+        var finalAttemptProperties = Properties(new Dictionary<string, object?>
+        {
+            [InventorySagaCommandMessageHandler.RetryCountHeaderName] = 2
+        });
+
+        await handler.HandleAsync("inventory.reservation.requested", Serialize(command), finalAttemptProperties, 23,
+            acknowledger, retryPublisher, new RecordingResultPublisher(), CancellationToken.None);
+
+        Assert.Equal(0, processor.ReserveCallCount);
+        Assert.Equal(0, retryPublisher.PublishCount);
+        Assert.Null(acknowledger.AckTag);
+        Assert.Equal((ulong)23, acknowledger.RejectTag);
+        Assert.False(acknowledger.Requeue);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ReservationFailureHookIsIgnoredOutsideMessagingTestEnvironment()
+    {
+        var command = new InventoryReservationRequestedIntegrationEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), [new InventoryReservationItem(1, 1)], DateTimeOffset.UtcNow);
+        var processor = new RecordingProcessor();
+        var resultPublisher = new RecordingResultPublisher();
+        var acknowledger = new RecordingAcknowledger();
+        var handler = CreateHandler(processor, command.OrderId.ToString(), Environments.Production);
+
+        await handler.HandleAsync("inventory.reservation.requested", Serialize(command), Properties(), 24,
+            acknowledger, new RecordingRetryPublisher(), resultPublisher, CancellationToken.None);
+
+        Assert.Equal(1, processor.ReserveCallCount);
+        Assert.NotNull(resultPublisher.LastResult);
+        Assert.Equal((ulong)24, acknowledger.AckTag);
+    }
+
+    private static InventorySagaCommandMessageHandler CreateHandler(
+        RecordingProcessor processor,
+        string simulatedFailureOrderId = "",
+        string environmentName = "Production") => new(
+        processor,
+        Options.Create(new RabbitMqOptions()),
+        Options.Create(new InventoryOptions { SimulateReservationFailureForOrderId = simulatedFailureOrderId }),
+        new TestHostEnvironment(environmentName),
+        NullLogger<InventorySagaCommandMessageHandler>.Instance);
 
     private static byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
@@ -110,8 +180,10 @@ public sealed class InventorySagaCommandMessageHandlerTests
     {
         public InventorySagaCommandResult? Result { get; init; }
         public Guid? LastEventId { get; private set; }
+        public int ReserveCallCount { get; private set; }
         public Task<InventorySagaCommandResult> ReserveAsync(InventoryReservationRequestedIntegrationEvent command, CancellationToken cancellationToken)
         {
+            ReserveCallCount++;
             LastEventId = command.EventId;
             return Task.FromResult(Result ?? new InventorySagaCommandResult("inventory.reservation.succeeded", "InventoryReservationSucceededIntegrationEvent", "{}"));
         }
@@ -161,11 +233,27 @@ public sealed class InventorySagaCommandMessageHandlerTests
     private sealed class RecordingAcknowledger : IMessageAcknowledger
     {
         public ulong? AckTag { get; private set; }
+        public ulong? RejectTag { get; private set; }
+        public bool? Requeue { get; private set; }
         public Task AcknowledgeAsync(ulong deliveryTag, CancellationToken cancellationToken)
         {
             AckTag = deliveryTag;
             return Task.CompletedTask;
         }
-        public Task RejectAsync(ulong deliveryTag, bool requeue, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RejectAsync(ulong deliveryTag, bool requeue, CancellationToken cancellationToken)
+        {
+            RejectTag = deliveryTag;
+            Requeue = requeue;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "Inventory.Worker.UnitTests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }

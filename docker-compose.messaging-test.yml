@@ -1,0 +1,259 @@
+name: eshop-messaging-test
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env.messaging-test}
+    volumes:
+      - messaging_test_sqlserver_data:/var/opt/mssql
+    networks: [messaging-test]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          if [ -x /opt/mssql-tools18/bin/sqlcmd ]; then SQLCMD=/opt/mssql-tools18/bin/sqlcmd;
+          elif [ -x /opt/mssql-tools/bin/sqlcmd ]; then SQLCMD=/opt/mssql-tools/bin/sqlcmd;
+          else exit 1; fi;
+          "$${SQLCMD}" -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -No >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.messaging-test}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.messaging-test}
+    volumes:
+      - messaging_test_rabbitmq_data:/var/lib/rabbitmq
+    networks: [messaging-test]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  migrate:
+    profiles: [migration]
+    build:
+      context: .
+      dockerfile: src/DatabaseMigrations/EShop.DatabaseMigrations/Dockerfile
+    environment:
+      ConnectionStrings__CatalogConnection: "Server=sqlserver,1433;Database=EShopMessagingTestCatalog;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__IdentityConnection: "Server=sqlserver,1433;Database=EShopMessagingTestIdentity;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__OrderingConnection: "Server=sqlserver,1433;Database=EShopMessagingTestOrdering;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__MarketingConnection: "Server=sqlserver,1433;Database=EShopMessagingTestMarketing;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__LocationsConnection: "Server=sqlserver,1433;Database=EShopMessagingTestLocations;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__InventoryConnection: "Server=sqlserver,1433;Database=EShopMessagingTestInventory;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__PaymentConnection: "Server=sqlserver,1433;Database=EShopMessagingTestPayment;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__NotificationConnection: "Server=sqlserver,1433;Database=EShopMessagingTestNotification;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks: [messaging-test]
+    restart: "no"
+
+  catalog-api:
+    build:
+      context: .
+      dockerfile: src/Services/Catalog/Catalog.API/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__CatalogConnection: "Server=sqlserver,1433;Database=EShopMessagingTestCatalog;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+    ports:
+      - "127.0.0.1:${MESSAGING_TEST_CATALOG_PORT:-15224}:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks: [messaging-test]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  identity-api:
+    build:
+      context: .
+      dockerfile: src/Services/Identity/Identity.API/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__IdentityConnection: "Server=sqlserver,1433;Database=EShopMessagingTestIdentity;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      Jwt__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env.messaging-test}
+      Jwt__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env.messaging-test}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env.messaging-test}
+      Jwt__AccessTokenLifetime: "00:15:00"
+      RefreshToken__Lifetime: "7.00:00:00"
+    ports:
+      - "127.0.0.1:${MESSAGING_TEST_IDENTITY_PORT:-16481}:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks: [messaging-test]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  ordering-api:
+    build:
+      context: .
+      dockerfile: src/Services/Ordering/Ordering.API/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__OrderingConnection: "Server=sqlserver,1433;Database=EShopMessagingTestOrdering;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      Jwt__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env.messaging-test}
+      Jwt__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env.messaging-test}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env.messaging-test}
+      Jwt__AccessTokenLifetime: "00:15:00"
+      CatalogApi__BaseUrl: http://catalog-api:8080/
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.messaging-test}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.messaging-test}
+      RabbitMq__ExchangeName: order.events.messaging-test
+      RabbitMq__SagaResultQueueName: messaging-test.ordering.saga-results
+      RabbitMq__SagaResultDeadLetterExchangeName: messaging-test.ordering.dlx
+      RabbitMq__SagaResultDeadLetterQueueName: messaging-test.ordering.saga-results.dlq
+      RabbitMq__SagaResultDeadLetterRoutingKey: messaging-test.ordering.saga-results.dlq
+    ports:
+      - "127.0.0.1:${MESSAGING_TEST_ORDERING_PORT:-15270}:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      catalog-api:
+        condition: service_healthy
+    networks: [messaging-test]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  inventory-worker:
+    build:
+      context: .
+      dockerfile: src/Services/Inventory/Inventory.Worker/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: MessagingTest
+      ConnectionStrings__InventoryConnection: "Server=sqlserver,1433;Database=EShopMessagingTestInventory;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.messaging-test}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.messaging-test}
+      RabbitMq__ExchangeName: order.events.messaging-test
+      RabbitMq__InventoryQueueName: messaging-test.inventory.order-created
+      RabbitMq__SagaCommandQueueName: messaging-test.inventory.saga-commands
+      RabbitMq__SagaRetryQueueName: messaging-test.inventory.saga-commands.retry
+      RabbitMq__RetryQueueName: messaging-test.inventory.order-created.retry
+      RabbitMq__DeadLetterQueueName: messaging-test.inventory.order-created.dlq
+      RabbitMq__RetryExchangeName: messaging-test.inventory.retry
+      RabbitMq__DeadLetterExchangeName: messaging-test.inventory.dlx
+      RabbitMq__SagaRetryRoutingKey: messaging-test.inventory.saga-commands.retry
+      RabbitMq__SagaRetryReturnRoutingKey: messaging-test.inventory.saga-commands.retry-return
+      RabbitMq__RetryRoutingKey: messaging-test.inventory.order-created.retry
+      RabbitMq__RetryReturnRoutingKey: messaging-test.inventory.order-created.retry-return
+      RabbitMq__DeadLetterRoutingKey: messaging-test.inventory.order-created.dlq
+      Inventory__SimulateFailureForOrderId: ""
+      Inventory__SimulateReservationFailureForOrderId: ${INVENTORY_TEST_FAIL_RESERVATION_ORDER_ID:-}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [messaging-test]
+    restart: unless-stopped
+
+  payment-worker:
+    build:
+      context: .
+      dockerfile: src/Services/Payment/Payment.Worker/Dockerfile
+    environment:
+      ConnectionStrings__PaymentConnection: "Server=sqlserver,1433;Database=EShopMessagingTestPayment;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      PaymentSimulation__DeclinePayments: ${MESSAGING_TEST_DECLINE_PAYMENTS:-false}
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.messaging-test}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.messaging-test}
+      RabbitMq__ExchangeName: order.events.messaging-test
+      RabbitMq__QueueName: messaging-test.payment.authorization-requests
+      RabbitMq__RetryQueueName: messaging-test.payment.authorization-requests.retry
+      RabbitMq__DeadLetterQueueName: messaging-test.payment.authorization-requests.dlq
+      RabbitMq__RetryExchangeName: messaging-test.payment.retry
+      RabbitMq__DeadLetterExchangeName: messaging-test.payment.dlx
+      RabbitMq__RetryRoutingKey: messaging-test.payment.authorization-requests.retry
+      RabbitMq__RetryReturnRoutingKey: messaging-test.payment.authorization-requests.retry-return
+      RabbitMq__DeadLetterRoutingKey: messaging-test.payment.authorization-requests.dlq
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [messaging-test]
+    restart: unless-stopped
+
+  notification-worker:
+    build:
+      context: .
+      dockerfile: src/Services/Notification/Notification.Worker/Dockerfile
+    environment:
+      ConnectionStrings__NotificationConnection: "Server=sqlserver,1433;Database=EShopMessagingTestNotification;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.messaging-test}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.messaging-test}
+      RabbitMq__ExchangeName: order.events.messaging-test
+      RabbitMq__NotificationQueueName: messaging-test.notification.order-created
+      RabbitMq__RetryQueueName: messaging-test.notification.order-created.retry
+      RabbitMq__DeadLetterQueueName: messaging-test.notification.order-created.dlq
+      RabbitMq__RetryExchangeName: messaging-test.notification.retry
+      RabbitMq__DeadLetterExchangeName: messaging-test.notification.dlx
+      RabbitMq__RetryRoutingKey: messaging-test.notification.order-created.retry
+      RabbitMq__RetryReturnRoutingKey: messaging-test.notification.order-created.retry-return
+      RabbitMq__DeadLetterRoutingKey: messaging-test.notification.order-created.dlq
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [messaging-test]
+    restart: unless-stopped
+
+  inventory-stock-provisioner:
+    profiles: [tooling]
+    build:
+      context: .
+      dockerfile: src/Services/Inventory/Inventory.StockProvisioning/Dockerfile
+    environment:
+      ConnectionStrings__InventoryConnection: "Server=sqlserver,1433;Database=EShopMessagingTestInventory;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks: [messaging-test]
+    restart: "no"
+
+networks:
+  messaging-test:
+    name: eshop-messaging-test-network
+
+volumes:
+  messaging_test_sqlserver_data:
+    name: eshop-messaging-test-sqlserver-data
+  messaging_test_rabbitmq_data:
+    name: eshop-messaging-test-rabbitmq-data
