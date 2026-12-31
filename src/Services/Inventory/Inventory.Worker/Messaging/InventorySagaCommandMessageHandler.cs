@@ -2,6 +2,7 @@ using System.Text.Json;
 using EShop.Contracts.Events;
 using Inventory.Infrastructure.Saga;
 using Inventory.Worker.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Inventory.Worker.Messaging;
@@ -9,12 +10,15 @@ namespace Inventory.Worker.Messaging;
 public sealed class InventorySagaCommandMessageHandler(
     IInventorySagaCommandProcessor processor,
     IOptions<RabbitMqOptions> options,
+    IOptions<InventoryOptions> inventoryOptions,
+    IHostEnvironment environment,
     ILogger<InventorySagaCommandMessageHandler> logger)
 {
     public const string RetryCountHeaderName = "x-retry-count";
     public const string OriginalRoutingKeyHeaderName = "x-original-routing-key";
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
     private readonly RabbitMqOptions _options = options.Value;
+    private readonly InventoryOptions _inventoryOptions = inventoryOptions.Value;
 
     public async Task HandleAsync(
         string routingKey,
@@ -55,6 +59,13 @@ public sealed class InventorySagaCommandMessageHandler(
                     ?? throw new JsonException("The inventory reservation command payload was empty.");
                 eventId = command.EventId;
                 orderId = command.OrderId;
+                if (string.Equals(environment.EnvironmentName, "MessagingTest", StringComparison.Ordinal) &&
+                    Guid.TryParse(_inventoryOptions.SimulateReservationFailureForOrderId, out var configuredOrderId) &&
+                    configuredOrderId == command.OrderId)
+                {
+                    throw new SimulatedInventoryReservationFailureException();
+                }
+
                 result = await processor.ReserveAsync(command, cancellationToken);
             }
             else if (string.Equals(routingKey, _options.ReleaseRequestedRoutingKey, StringComparison.Ordinal))
@@ -126,3 +137,6 @@ public sealed class InventorySagaCommandMessageHandler(
         return !string.IsNullOrWhiteSpace(routingKey);
     }
 }
+
+public sealed class SimulatedInventoryReservationFailureException()
+    : Exception("Messaging-test inventory reservation failure was simulated for the configured order.");
